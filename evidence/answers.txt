@@ -1,0 +1,104 @@
+SO-101 Robotic Arm Workshop — Consolidated Technical Answers (Missions 1–6B)
+Author: Saurabh
+
+================================================================================
+MISSION 1: Model Inspection
+================================================================================
+M1 T1: Total mass recorded from m1_inspect.py output (see evidence/m1_output.txt).
+M1 T2: wrist_roll has the largest range of movement: -2.74 to +2.84 rad
+       (total sweep = 5.58 rad ≈ 320.0 deg). It needs this range to rotate the
+       gripper axially and match object orientations on a table without
+       repositioning the entire arm, while stopping short of 360° continuous
+       rotation so internal wiring does not twist and snap.
+M1 T3: At a 0.002 s physics timestep, 1.0 / 0.002 = 500 physics steps per second.
+M1 T4: Added min (rad) and max (rad) columns (2 decimal places) to m1_inspect.py
+       and saved output to evidence/m1_output.txt.
+M1 T5: The stationary body is the base (worldbody/base link anchored to the
+       floor). The dependent moving body is the secondary/passive gripper jaw,
+       which moves via mechanical linkage when the single gripper actuator turns.
+
+================================================================================
+MISSION 2: Step-Response Dynamics
+================================================================================
+M2 T1: Executed 10°, 30°, and 60° step jumps on shoulder_pan (30° peak = 34.97°,
+       overshoot = 16.6%, time to 90% = 148 ms). See step_10deg/30deg/60deg CSVs
+       and PNGs in evidence/.
+M2 T2–T3: Overshoot and settling behavior depend on rotational inertia
+       (I = sum(m_i * r_i^2)) and actuator braking torque limits. Unlike
+       shoulder_pan (horizontal rotation), shoulder_lift must lift the entire
+       mass of the upper arm, forearm, wrist, and gripper directly against gravity.
+
+================================================================================
+MISSION 3: Motion Toolkit (arm.py) & Smooth Trajectories
+================================================================================
+M3 T1: Added nod(model, data, times, viewer=None) to arm.py.
+M3 T2: Added arm.nod(model, data, 3, viewer) after gripper close in m3_routine.py
+       and captured evidence/m3_nod.png mid-nod.
+M3 T3: Halved move duration via seconds=0.75 (default 1.5 s). Motion remained
+       smooth because move() uses a cosine S-curve blend
+       s(k) = 0.5 - 0.5 * cos(pi * k / n), whose sine-wave velocity starts at 0,
+       peaks mid-move, and decelerates cleanly to 0 at the target.
+M3 T4: step() defaults to viewer=None so headless experiment scripts (like
+       Mission 2) run physics at maximum CPU speed without real-time sleep
+       delays or GUI redraw overhead.
+
+================================================================================
+MISSION 4: Forward Kinematics Validation
+================================================================================
+M4 T1 (Worked Zero-Pose Hand Calculation):
+       L = [116.0, 135.0, 159.4] mm, phi = [76.0°, 2.2°, -2.8°]
+       r = 30.4 + 116*cos(76°) + 135*cos(2.2°) + 159.4*cos(-2.8°)
+         = 30.4 + 28.06 + 134.90 + 159.21 = 352.57 mm
+       x = 38.8 + 352.57*cos(0°) = 391.37 mm -> 391.4 mm
+       y = -352.57*sin(0°) = 0.0 mm
+       z = 116.6 + 116*sin(76°) + 135*sin(2.2°) + 159.4*sin(-2.8°)
+         = 116.6 + 112.55 + 5.18 - 7.79 = 226.54 mm -> 226.5 mm
+       Final zero-pose tip: (391.4, 0.0, 226.5) mm.
+M4 T2: With wrist_roll = 0, max disagreement across 100 poses is 0.082 mm.
+       Uncommenting wrist_roll causes error to jump to ~15.5 mm because
+       fk_planar() ignores wrist_roll, while the real gripper tip is slightly
+       offset from the roll axis and sweeps a ~15.5 mm radius circle in 3D.
+M4 T3: z = -106 mm means the tip penetrates 106 mm below the floor (z = 0).
+       Neither fk_planar() nor mj_kinematics() raises an error because both
+       evaluate pure geometry/trigonometry without collision physics.
+M4 T4: Testing 100 random poses exercises all sign conventions, geometric
+       quadrants (arctan2), and coupled joint angles, ruling out lucky matches
+       that only hold for hand-picked symmetric poses.
+
+================================================================================
+MISSION 5: Inverse Kinematics with the Jacobian
+================================================================================
+M5 T1: For unreachable target [500, 0, 100], solver stops around [477, 0, 105]
+       with angles [0, 67, -60, -4] (arm stretched nearly straight) because the
+       target exceeds the physical link reach.
+M5 T2: Solving [150, 0, 20] from arm.READY vs [0, -41, 41, 49, 0, 0] produces
+       two distinct valid joint configurations—IK can have zero, one, or many
+       valid solutions for the same 3D target.
+M5 T3: Increasing damping from 1e-4 to 1e-2 or 1e-1 improves stability by
+       shrinking each Jacobian nudge, but requires more iterations to converge.
+M5 T5: Seeding solve_ik() with arm.angles(data) finds the solution closest to
+       the robot's current pose, minimizing joint travel, wear, and wild swings.
+
+================================================================================
+MISSION 6A: Trajectory Drawing (Square & Circle)
+================================================================================
+M6A T1: Reducing SECONDS_PER_POINT from 0.15 s to 0.05 s increases tracking
+        error because physical joints need ~150+ ms to converge; commanding
+        waypoints every 50 ms causes continuous lag and rounded corners.
+M6A T2: Height (Z) sags more than sideways error because shoulder_lift (joint 1)
+        and elbow_flex (joint 2) fight gravity directly while suspending link
+        mass, whereas shoulder_pan only rotates horizontally.
+
+================================================================================
+MISSION 6B: Autonomous Pick & Place (Idealized Magnet)
+================================================================================
+M6B T2: The initial ~6 mm placement error occurs because the magnet locks the
+        cube at a fixed local offset from the gripper tip, which shifts sideways
+        when the gripper tilts during IK lowering. Fixed with a closed-loop
+        (dx, dy) correction shift right before magnet_off().
+M6B T3: Distant targets or negative-Y targets outside the ±110° pan / link reach
+        envelope fail IK cleanly when solver limits are exceeded.
+M6B T5: Unlike the simulated magnet, a real gripper must (1) supply enough motor
+        torque to pinch and hold the payload against gravity, (2) rely on real
+        surface friction and finger geometry to prevent slip, and (3) navigate
+        real physical jaw collisions rather than disabling finger-object contact.
