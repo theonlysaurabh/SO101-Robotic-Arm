@@ -1,0 +1,21 @@
+# Virtual environments
+env/
+.venv/
+venv/
+lerobot-env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Upstream model clone & archives (keep external)
+SO-ARM100/
+SO-ARM100-main/
+so-arm100.zip
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
